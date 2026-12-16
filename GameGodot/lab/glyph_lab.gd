@@ -85,8 +85,10 @@ func _auto_step() -> void:
 	var guess := ""
 	if not _auto_blind:
 		guess = solver.next_guess(session)
-		if guess.is_empty() or solver.fault:
+		if guess.is_empty():
 			_auto_blind = true
+		elif solver.fault:
+			solver.fault = false
 	if _auto_blind:
 		guess = _blind_guess()
 	if guess.is_empty():

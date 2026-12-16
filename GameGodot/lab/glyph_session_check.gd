@@ -356,6 +356,7 @@ func _auto_cases(s) -> void:
 	_solve_case(s, Solver, false, false, true, false, "ABCDEFGHIJ", "JIHGFEDCBA", 40)
 	_solve_case(s, Solver, true, false, true, false, "ABC", "AABBCC", 40)
 	_solve_case(s, Solver, true, false, true, false, "ABCD", "ABACADABACAD", 80)
+	_solve_case(s, Solver, false, false, true, true, "1234567890ABCDEFGH", "HGFEDCBA0987654321", 80)
 	_match_case(Solver)
 	_listing(Solver)
 	_dup_swap(Solver)

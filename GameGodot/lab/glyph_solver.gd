@@ -389,9 +389,257 @@ func _observe_place(lines: PackedStringArray) -> bool:
 func _place_guess() -> String:
 	if fault:
 		return ""
+	if mode == "which":
+		var close := _close_guess()
+		if close != "":
+			pending.clear()
+			enum_fallback = true
+			return close
 	if mode == "howmany" or enum_fallback:
 		return _member_enum()
 	return _which_guess()
+
+
+## Once a guess has only a few cells wrong, those cells are the whole
+## remaining problem. Swapping half the word looks like a fresh random
+## guess and throws away the cells that were already right.
+func _close_guess() -> String:
+	var anchor := ""
+	var best := -1
+	for h in hist:
+		if str(h["kind"]) != "bull":
+			continue
+		var n := int(h["n"])
+		if n > best:
+			best = n
+			anchor = str(h["guess"])
+	if anchor == "" or anchor.length() != length or best < 0:
+		return ""
+	var wrong := length - best
+	if wrong < 1 or wrong > 4:
+		return ""
+	if not dups and members.length() != length:
+		return ""
+	if members.is_empty():
+		return ""
+	if dups:
+		_dup_read_counts()
+	if _combo_count(length, wrong) > 4000:
+		return ""
+	if dups and dup_counts.size() != members.length():
+		var budget := _combo_count(length, wrong)
+		for _i in wrong:
+			if budget > 20000:
+				return ""
+			budget *= members.length()
+		if budget > 20000:
+			return ""
+	var cands := _close_candidates(anchor, wrong)
+	if cands.is_empty():
+		return ""
+	return _pick_close(cands)
+
+
+func _combo_count(n: int, k: int) -> int:
+	if k < 0 or k > n:
+		return 0
+	var c := 1
+	for i in k:
+		c = int(c * (n - i) / (i + 1))
+	return c
+
+
+func _close_candidates(anchor: String, wrong: int) -> Array:
+	var combos: Array = []
+	var cur: Array = []
+	_comb_rec(0, length, wrong, cur, combos)
+	var out: Array = []
+	for combo in combos:
+		if out.size() > 20000:
+			return []
+		var used := ""
+		var ok := true
+		var counts := {}
+		for i in length:
+			var in_wrong := false
+			for p in combo:
+				if int(p) == i:
+					in_wrong = true
+					break
+			if in_wrong:
+				continue
+			var g := anchor.substr(i, 1)
+			if members.find(g) < 0 or str(poss[i]).find(g) < 0:
+				ok = false
+				break
+			if not dups and used.find(g) >= 0:
+				ok = false
+				break
+			used += g
+			counts[g] = int(counts.get(g, 0)) + 1
+		if not ok:
+			continue
+		if not dups:
+			var rest := ""
+			for s in members.length():
+				var ch := members.substr(s, 1)
+				if used.find(ch) < 0:
+					rest += ch
+			if rest.length() != wrong:
+				continue
+			_fill_close(anchor, combo, rest, 0, {}, {}, out)
+		elif dup_counts.size() == members.length():
+			var left := {}
+			for s2 in members.length():
+				var glyph := members.substr(s2, 1)
+				var need := int(dup_counts.get(glyph, 0)) - int(counts.get(glyph, 0))
+				if need < 0:
+					ok = false
+					break
+				if need > 0:
+					left[glyph] = need
+			if not ok:
+				continue
+			_fill_close_counts(anchor, combo, left, 0, {}, out)
+		else:
+			_fill_close_members(anchor, combo, 0, {}, out)
+	if out.size() > 20000:
+		return []
+	return out
+
+
+func _comb_rec(start: int, n: int, k: int, cur: Array, out: Array) -> void:
+	if cur.size() == k:
+		out.append(cur.duplicate())
+		return
+	for i in range(start, n - (k - cur.size()) + 1):
+		cur.append(i)
+		_comb_rec(i + 1, n, k, cur, out)
+		cur.pop_back()
+
+
+func _fill_close(anchor: String, combo: Array, rest: String, k: int, used: Dictionary, assign: Dictionary, out: Array) -> void:
+	if out.size() > 20000:
+		return
+	if k == combo.size():
+		var word := _apply_assign(anchor, assign)
+		if _fits_hist(word):
+			out.append(word)
+		return
+	var pos := int(combo[k])
+	for s in rest.length():
+		if used.has(s):
+			continue
+		var ch := rest.substr(s, 1)
+		if ch == anchor.substr(pos, 1):
+			continue
+		if str(poss[pos]).find(ch) < 0:
+			continue
+		used[s] = true
+		assign[pos] = ch
+		_fill_close(anchor, combo, rest, k + 1, used, assign, out)
+		assign.erase(pos)
+		used.erase(s)
+
+
+func _fill_close_counts(anchor: String, combo: Array, left: Dictionary, k: int, assign: Dictionary, out: Array) -> void:
+	if out.size() > 20000:
+		return
+	if k == combo.size():
+		var word := _apply_assign(anchor, assign)
+		if _fits_hist(word):
+			out.append(word)
+		return
+	var pos := int(combo[k])
+	for glyph in left.keys():
+		if int(left[glyph]) <= 0:
+			continue
+		var ch := str(glyph)
+		if ch == anchor.substr(pos, 1):
+			continue
+		if str(poss[pos]).find(ch) < 0:
+			continue
+		left[glyph] = int(left[glyph]) - 1
+		assign[pos] = ch
+		_fill_close_counts(anchor, combo, left, k + 1, assign, out)
+		assign.erase(pos)
+		left[glyph] = int(left[glyph]) + 1
+
+
+func _fill_close_members(anchor: String, combo: Array, k: int, assign: Dictionary, out: Array) -> void:
+	if out.size() > 20000:
+		return
+	if k == combo.size():
+		var word := _apply_assign(anchor, assign)
+		if _fits_hist(word):
+			out.append(word)
+		return
+	var pos := int(combo[k])
+	for s in members.length():
+		var ch := members.substr(s, 1)
+		if ch == anchor.substr(pos, 1):
+			continue
+		if str(poss[pos]).find(ch) < 0:
+			continue
+		assign[pos] = ch
+		_fill_close_members(anchor, combo, k + 1, assign, out)
+		assign.erase(pos)
+
+
+func _apply_assign(anchor: String, assign: Dictionary) -> String:
+	var word := ""
+	for i in length:
+		if assign.has(i):
+			word += str(assign[i])
+		else:
+			word += anchor.substr(i, 1)
+	return word
+
+
+func _fits_hist(word: String) -> bool:
+	for h in hist:
+		if str(h["kind"]) != "bull":
+			continue
+		if _count_bulls(str(h["guess"]), word) != int(h["n"]):
+			return false
+	return true
+
+
+func _count_bulls(guess: String, secret: String) -> int:
+	var n := mini(guess.length(), secret.length())
+	var bulls := 0
+	for i in n:
+		if guess.substr(i, 1) == secret.substr(i, 1):
+			bulls += 1
+	return bulls
+
+
+func _pick_close(cands: Array) -> String:
+	var fresh: Array = []
+	for c in cands:
+		if _hist_bulls(str(c)) < 0:
+			fresh.append(str(c))
+	if fresh.is_empty():
+		return ""
+	if fresh.size() == 1:
+		return str(fresh[0])
+	var limit := mini(fresh.size(), 24)
+	var best := str(fresh[0])
+	var best_score := -1
+	for i in limit:
+		var g := str(fresh[i])
+		var bins := {}
+		for c in fresh:
+			var b := _count_bulls(g, str(c))
+			bins[b] = int(bins.get(b, 0)) + 1
+		var max_bin := 0
+		for key in bins.keys():
+			max_bin = maxi(max_bin, int(bins[key]))
+		var score := bins.size() * 10000 - max_bin
+		if score > best_score:
+			best_score = score
+			best = g
+	return best
 
 
 func _which_guess() -> String:
