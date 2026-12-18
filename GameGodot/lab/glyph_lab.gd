@@ -8,7 +8,7 @@ const Solver = preload("res://lab/glyph_solver.gd")
 ## Text area fits this many cells, plus a few pixels and the scrollbar.
 const _COLUMNS := 64
 const _SLACK := 6.0
-const _COMMANDS := "%#@$!~+*^=>?&"
+const _COMMANDS := "%#@$!~+*^=>?&<"
 
 var session
 var log: Control
@@ -223,7 +223,12 @@ func _submit(text: String) -> PackedStringArray:
 	input.text = ""
 	_hold_input = false
 	input.edit()
+	_trim_history()
 	return lines
+
+
+func _trim_history() -> void:
+	log.drop_finished_games(int(session.history_keep), "On with the game!")
 
 
 func _is_guess_echo(text: String) -> bool:

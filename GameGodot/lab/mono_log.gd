@@ -65,6 +65,48 @@ func append_text(chunk: String, nowrap: bool = false) -> void:
 	queue_redraw()
 
 
+## `mark` starts the game after a finished one. Keep that many finished
+## games, plus the one still in progress, and drop the lines above them.
+func drop_finished_games(keep: int, mark: String) -> void:
+	if keep < 0:
+		return
+	var marks: Array[int] = []
+	for i in _logical.size():
+		if str(_logical[i]) == mark:
+			marks.append(i)
+	if marks.size() <= keep:
+		return
+	var start := int(marks[marks.size() - keep - 1])
+	var removed := 0
+	var cols := wrap_columns()
+	for i in start:
+		if int(_nowrap[i]) == 1:
+			removed += 1
+		else:
+			removed += _wrap_line(str(_logical[i]), cols).size()
+	var next_logical := PackedStringArray()
+	var next_nowrap := PackedByteArray()
+	for i in range(start, _logical.size()):
+		next_logical.append(str(_logical[i]))
+		next_nowrap.append(_nowrap[i])
+	_logical = next_logical
+	_nowrap = next_nowrap
+	if _logical.is_empty():
+		text = ""
+	else:
+		text = "\n".join(_logical) + "\n"
+	_anchor = Vector2i(-1, -1)
+	_caret = Vector2i(-1, -1)
+	_reflow()
+	if _stick:
+		_scroll.y = _max_scroll().y
+	else:
+		_scroll.y = clampf(_scroll.y - removed * _line_h, 0.0, _max_scroll().y)
+	_scroll.x = clampf(_scroll.x, 0.0, _max_scroll().x)
+	_sync_bars()
+	queue_redraw()
+
+
 ## Window chrome sits outside this count. Before layout, size is unknown.
 func wrap_columns() -> int:
 	var width := size.x - _BAR

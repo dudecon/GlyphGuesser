@@ -55,12 +55,42 @@ func _run() -> void:
 	node._on_submitted("1")
 	if node.session.auto_hz != 0.0 or not String(log.text).contains("-> 1"):
 		_bad("enter left auto on")
+	node.session.allglyphs = "A"
+	node.session.num_glyphs = 1
+	node.session.seq_len = 1
+	node.session.duplicates = true
+	node.session.secret_sequence = "A"
+	node.session.guesses = 0
+	node.session.chaos_guesses = 0
+	node.session.history_keep = 1
+	node.session.pending = node.session.Pending.NONE
+	node.session.prompt = "-> "
+	node._on_submitted("A")
+	node._on_submitted("A")
+	if _mark_count(String(log.text)) != 2 or String(log.text).contains("there are 36 glyphs"):
+		_bad("history trim %s" % _mark_count(String(log.text)))
+	if not String(log.text).contains("Yes! A is correct!"):
+		_bad("history dropped the kept game")
+	node._on_submitted("<")
+	node._on_submitted("0")
+	if node.session.history_keep != 0 or _mark_count(String(log.text)) != 1:
+		_bad("history zero trim")
+	if String(log.text).contains("Yes! A is correct!") or not String(log.text).contains("keeping 0 finished games"):
+		_bad("history zero text")
 	if failures:
 		print("FAIL %d" % failures)
 		quit(1)
 		return
 	print("OK")
 	quit(0)
+
+
+func _mark_count(text: String) -> int:
+	var n := 0
+	for line in text.split("\n"):
+		if line == "On with the game!":
+			n += 1
+	return n
 
 
 func _logic() -> void:
@@ -340,6 +370,23 @@ func _optimum_grid(s) -> void:
 func _auto_cases(s) -> void:
 	if not s.HELP.contains("> to auto-play"):
 		_bad("help missing auto")
+	if s.history_keep != 3 or not s.HELP.contains("< to set how many finished games"):
+		_bad("history default")
+	s.handle("<")
+	if s.pending != s.Pending.HISTORY or s.prompt != "finished games to keep? ":
+		_bad("history prompt")
+	var hist_bad := PackedStringArray(s.handle("nope"))
+	if s.history_keep != 3 or not "\n".join(hist_bad).contains("errorǃ still keeping 3 finished games"):
+		_bad("history bad")
+	s.handle("<")
+	var hist_one := PackedStringArray(s.handle("1"))
+	if s.history_keep != 1 or not "\n".join(hist_one).contains("keeping 1 finished game"):
+		_bad("history one")
+	s.handle("<")
+	s.handle("0")
+	if s.history_keep != 0:
+		_bad("history zero")
+	s.history_keep = 3
 	var menu := PackedStringArray(s.handle(">"))
 	if s.pending != s.Pending.AUTO or s.prompt != "guesses per second? ":
 		_bad("auto prompt")

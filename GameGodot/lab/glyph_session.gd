@@ -15,12 +15,13 @@ $ to toggle showing correct glyphs in the correct locations
 = to set a maximum difficulty in guesses, and re-roll
 ? to set chaos rules for a target number of guesses, and re-roll
 > to auto-play at a speed in guesses per second
+< to set how many finished games the window keeps
 & to set to Wordle-like rules (but with nonsense words)
 ~ to set to big grid rules"""
 
 const INT64_MAX_DIGITS := "9223372036854775807"
 
-enum Pending { NONE, SEQ_LEN, POOL, DIFFICULTY, CHAOS, AUTO }
+enum Pending { NONE, SEQ_LEN, POOL, DIFFICULTY, CHAOS, AUTO, HISTORY }
 
 var duplicates := false
 var howmany := true
@@ -39,6 +40,8 @@ var pending := Pending.NONE
 var chaos_guesses := 0
 ## Guesses per second. 0 is auto-play off.
 var auto_hz := 0.0
+## Finished games kept above the one in progress. Older ones leave the log.
+var history_keep := 3
 var auto_solves := 0
 var board_id := 0
 
@@ -87,6 +90,11 @@ func handle(cmd: String) -> PackedStringArray:
 		pending = Pending.NONE
 		prompt = "-> "
 		_apply_auto(cmd, out)
+		return out
+	if pending == Pending.HISTORY:
+		pending = Pending.NONE
+		prompt = "-> "
+		_apply_history(cmd, out)
 		return out
 	if cmd.length() == 0:
 		out.append(HELP)
@@ -150,6 +158,9 @@ func handle(cmd: String) -> PackedStringArray:
 		">":
 			pending = Pending.AUTO
 			prompt = "guesses per second? "
+		"<":
+			pending = Pending.HISTORY
+			prompt = "finished games to keep? "
 		_:
 			_validate(cmd, out)
 			if not _accepted:
@@ -685,6 +696,21 @@ func _apply_auto(line: String, out: PackedStringArray) -> void:
 		return
 	auto_hz = hz
 	out.append("auto-play at %s guesses per second" % _trim_float(hz))
+
+
+func _apply_history(line: String, out: PackedStringArray) -> void:
+	var n = _parse_int(line.strip_edges())
+	if n == null or n < 0:
+		out.append("errorǃ still keeping %s" % _history_text())
+		return
+	history_keep = n
+	out.append("keeping %s" % _history_text())
+
+
+func _history_text() -> String:
+	if history_keep == 1:
+		return "1 finished game"
+	return "%d finished games" % history_keep
 
 
 func _hz_text() -> String:
