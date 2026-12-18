@@ -5,6 +5,11 @@ extends Control
 const MonoLog = preload("res://lab/mono_log.gd")
 const Solver = preload("res://lab/glyph_solver.gd")
 
+## Text area fits this many cells, plus a few pixels and the scrollbar.
+const _COLUMNS := 64
+const _SLACK := 6.0
+const _COMMANDS := "%#@$!~+*^=>?&"
+
 var session
 var log: Control
 var entry
@@ -13,6 +18,7 @@ var solver
 var _auto_debt := 0.0
 var _auto_blind := false
 var _blind_rng := RandomNumberGenerator.new()
+var _hold_input := false
 
 
 func _ready() -> void:
@@ -32,6 +38,7 @@ func _ready() -> void:
 	var mono := MonoLog.new()
 	mono.name = "Log"
 	mono.configure(font, 18, fg)
+	_fit_window(mono)
 	mono.set_anchors_preset(Control.PRESET_FULL_RECT)
 	mono.offset_left = 12
 	mono.offset_top = 12
@@ -51,6 +58,7 @@ func _ready() -> void:
 	add_child(entry)
 	input = entry.field
 	input.text_submitted.connect(_on_submitted)
+	input.text_changed.connect(_on_user_text)
 	for line in session.boot():
 		_write(line)
 	solver = Solver.new()
@@ -164,19 +172,92 @@ func _start_from_args() -> void:
 
 
 func _on_submitted(text: String) -> void:
+	_stop_auto()
 	_submit(text)
 
 
+func _input(event: InputEvent) -> void:
+	if float(session.auto_hz) <= 0.0 or not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	var typing := key.unicode >= 32 and not key.ctrl_pressed and not key.alt_pressed and not key.meta_pressed
+	var submit := key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER
+	var edit := key.keycode == KEY_BACKSPACE or key.keycode == KEY_DELETE
+	var paste := key.ctrl_pressed and key.keycode == KEY_V
+	if typing or submit or edit or paste:
+		_stop_auto()
+
+
+func _on_user_text(_new_text: String) -> void:
+	if _hold_input:
+		return
+	_stop_auto()
+
+
+func _stop_auto() -> void:
+	if float(session.auto_hz) <= 0.0:
+		return
+	session.auto_hz = 0.0
+	_auto_debt = 0.0
+	_write("auto-play off")
+
+
 func _submit(text: String) -> PackedStringArray:
-	_write(session.prompt + text)
+	_write(session.prompt + text, not _is_guess_echo(text))
 	var lines: PackedStringArray = session.handle(text)
+	var expect_hits := false
 	for line in lines:
-		_write(line)
+		for piece in line.split("\n"):
+			var nowrap := false
+			if _is_ruler(piece):
+				nowrap = true
+				expect_hits = true
+			elif expect_hits:
+				nowrap = true
+				expect_hits = false
+			_write(piece, not nowrap)
 	entry.set_prompt(session.prompt)
+	_hold_input = true
 	input.text = ""
+	_hold_input = false
 	input.edit()
 	return lines
 
 
-func _write(line: String) -> void:
-	log.append_text(line + "\n")
+func _is_guess_echo(text: String) -> bool:
+	if session.pending != session.Pending.NONE:
+		return false
+	if text.is_empty():
+		return false
+	return not _COMMANDS.contains(text.substr(0, 1))
+
+
+func _is_ruler(line: String) -> bool:
+	var n: int = session.seq_len
+	if n < 1 or line.length() != 3 + n or not line.begins_with("   |"):
+		return false
+	var body := line.substr(3)
+	for i in body.length():
+		var ch := body.substr(i, 1)
+		if ch != "|" and ch != "_" and ch != ".":
+			return false
+	return true
+
+
+func _fit_window(mono) -> void:
+	var width: int = mono.viewport_width_for(_COLUMNS, 12.0, _SLACK)
+	var window := get_window()
+	var height := window.size.y
+	if height < 100:
+		height = 720
+	var base_h := window.content_scale_size.y
+	if base_h < 100:
+		base_h = height
+	window.content_scale_size = Vector2i(width, base_h)
+	window.size = Vector2i(width, height)
+
+
+func _write(line: String, wrap: bool = true) -> void:
+	log.append_text(line + "\n", not wrap)

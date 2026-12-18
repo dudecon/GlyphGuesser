@@ -11,6 +11,9 @@ var font_size := 18
 var font_color := Color(0.86, 0.91, 0.78)
 var text := ""
 
+## Logical rows, before wrap. A 1 in _nowrap keeps that row on one line.
+var _logical: PackedStringArray = PackedStringArray()
+var _nowrap: PackedByteArray = PackedByteArray()
 var _lines: PackedStringArray = PackedStringArray()
 var _cell_w := 1.0
 var _line_h := 1.0
@@ -36,13 +39,44 @@ func configure(p_font: Font, p_size: int, p_color: Color) -> void:
 	_ascent = font.get_ascent(font_size)
 
 
-func append_text(chunk: String) -> void:
+## nowrap is for a guess, its ruler, and its hit row. Those stay one line
+## so the columns keep lining up. Everything else wraps to wrap_columns().
+func append_text(chunk: String, nowrap: bool = false) -> void:
+	if chunk.is_empty():
+		return
+	var continuing := not text.is_empty() and not text.ends_with("\n")
 	text += chunk
-	_rebuild_lines()
+	var parts := chunk.split("\n")
+	var limit := parts.size()
+	if chunk.ends_with("\n"):
+		limit -= 1
+	for i in limit:
+		if i == 0 and continuing and not _logical.is_empty():
+			_logical[_logical.size() - 1] = str(_logical[_logical.size() - 1]) + parts[0]
+			if nowrap:
+				_nowrap[_nowrap.size() - 1] = 1
+		else:
+			_logical.append(parts[i])
+			_nowrap.append(1 if nowrap else 0)
+	_reflow()
 	if _stick:
 		_scroll.y = _max_scroll().y
 	_sync_bars()
 	queue_redraw()
+
+
+## Window chrome sits outside this count. Before layout, size is unknown.
+func wrap_columns() -> int:
+	var width := size.x - _BAR
+	if width < _cell_w:
+		return 64
+	return maxi(int(floor(width / _cell_w)), 1)
+
+
+## Viewport width whose text area fits `columns` cells, plus `slack` pixels
+## and the vertical scrollbar, inside `margin` on each side.
+func viewport_width_for(columns: int, margin: float, slack: float) -> int:
+	return int(ceil(margin * 2.0 + _BAR + float(columns) * _cell_w + slack))
 
 
 func _ready() -> void:
@@ -65,13 +99,40 @@ func _ready() -> void:
 	_sync_bars()
 
 
-func _rebuild_lines() -> void:
-	if text.is_empty():
-		_lines = PackedStringArray()
-	elif text.ends_with("\n"):
-		_lines = text.substr(0, text.length() - 1).split("\n")
-	else:
-		_lines = text.split("\n")
+func _reflow() -> void:
+	var cols := wrap_columns()
+	var visual := PackedStringArray()
+	for i in _logical.size():
+		var line := str(_logical[i])
+		if int(_nowrap[i]) == 1:
+			visual.append(line)
+		else:
+			for part in _wrap_line(line, cols):
+				visual.append(part)
+	_lines = visual
+
+
+func _wrap_line(line: String, cols: int) -> PackedStringArray:
+	var out := PackedStringArray()
+	if cols < 1:
+		cols = 1
+	var rest := line
+	if rest.length() <= cols:
+		out.append(rest)
+		return out
+	while rest.length() > cols:
+		var edge := rest.substr(0, cols)
+		var sp := edge.rfind(" ")
+		if sp > 0:
+			out.append(rest.substr(0, sp))
+			rest = rest.substr(sp + 1)
+			while rest.begins_with(" "):
+				rest = rest.substr(1)
+		else:
+			out.append(rest.substr(0, cols))
+			rest = rest.substr(cols)
+	out.append(rest)
+	return out
 
 
 func _content_size() -> Vector2:
@@ -97,6 +158,7 @@ func _max_scroll() -> Vector2:
 
 
 func _on_resized() -> void:
+	_reflow()
 	_scroll.x = clampf(_scroll.x, 0.0, _max_scroll().x)
 	if _stick:
 		_scroll.y = _max_scroll().y

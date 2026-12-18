@@ -35,6 +35,26 @@ func _run() -> void:
 		_bad("enter left the input")
 	if not String(log.text).contains("number of correct glyphs now hidden"):
 		_bad("scene # toggle")
+	node.session.auto_hz = 4.0
+	node._submit("QQ")
+	if node.session.auto_hz != 4.0:
+		_bad("auto submit cancelled itself")
+	node.input.insert_text_at_caret("Z")
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_Z
+	key.physical_keycode = KEY_Z
+	key.unicode = 90
+	node._input(key)
+	node._process(1.0)
+	if node.session.auto_hz != 0.0 or not String(log.text).contains("auto-play off"):
+		_bad("typing left auto on")
+	if node.input.text != "Z":
+		_bad("typing was cleared")
+	node.session.auto_hz = 4.0
+	node._on_submitted("1")
+	if node.session.auto_hz != 0.0 or not String(log.text).contains("-> 1"):
+		_bad("enter left auto on")
 	if failures:
 		print("FAIL %d" % failures)
 		quit(1)
